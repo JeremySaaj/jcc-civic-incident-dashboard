@@ -1,0 +1,781 @@
+{
+    "definition": {
+        "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+        "contentVersion": "1.0.0.0",
+        "triggers": {
+            "When_a_blob_is_added_or_modified_(properties_only)_(V2)": {
+                "recurrence": {
+                    "interval": 3,
+                    "frequency": "Minute"
+                },
+                "evaluatedRecurrence": {
+                    "interval": 3,
+                    "frequency": "Minute"
+                },
+                "splitOn": "@triggerBody()",
+                "metadata": {
+                    "JTJmcmF3": "/raw"
+                },
+                "type": "ApiConnection",
+                "inputs": {
+                    "host": {
+                        "connection": {
+                            "name": "@parameters('$connections')['azureblob']['connectionId']"
+                        }
+                    },
+                    "method": "get",
+                    "path": "/v2/datasets/@{encodeURIComponent(encodeURIComponent('AccountNameFromSettings'))}/triggers/batch/onupdatedfile",
+                    "queries": {
+                        "folderId": "JTJmcmF3",
+                        "maxFileCount": 10,
+                        "checkBothCreatedAndModifiedDateTime": false
+                    }
+                }
+            }
+        },
+        "actions": {
+            "Get_blob_content_(V2)": {
+                "runAfter": {},
+                "type": "ApiConnection",
+                "inputs": {
+                    "host": {
+                        "connection": {
+                            "name": "@parameters('$connections')['azureblob']['connectionId']"
+                        }
+                    },
+                    "method": "get",
+                    "path": "/v2/datasets/@{encodeURIComponent(encodeURIComponent('AccountNameFromSettings'))}/files/@{encodeURIComponent(encodeURIComponent(triggerBody()?['Path']))}/content",
+                    "queries": {
+                        "inferContentType": true
+                    }
+                }
+            },
+            "newLine": {
+                "runAfter": {
+                    "Get_blob_content_(V2)": [
+                        "Succeeded"
+                    ]
+                },
+                "type": "Compose",
+                "inputs": "\n"
+            },
+            "splitByLines": {
+                "runAfter": {
+                    "newLine": [
+                        "Succeeded"
+                    ]
+                },
+                "type": "Compose",
+                "inputs": "@split(body('Get_blob_content_(V2)'), outputs('newLine'))"
+            },
+            "fieldNames": {
+                "runAfter": {
+                    "splitByLines": [
+                        "Succeeded"
+                    ]
+                },
+                "type": "Compose",
+                "inputs": "@split(first(outputs('splitByLines')), ',')"
+            },
+            "Select": {
+                "runAfter": {
+                    "fieldNames": [
+                        "Succeeded"
+                    ]
+                },
+                "type": "Select",
+                "inputs": {
+                    "from": "@take(skip(outputs('splitByLines'), 1), sub(length(skip(outputs('splitByLines'), 1)), 1))",
+                    "select": {
+                        "incident_id": "@split(item(), ',')[0]",
+                        "reported_date": "@split(item(), ',')[1]",
+                        "suburb": "@split(item(), ',')[2]",
+                        "category": "@split(item(), ',')[3]",
+                        "status": "@split(item(), ',')[4]",
+                        "priority": "@split(item(), ',')[5]",
+                        "description": "@split(item(), ',')[6]",
+                        "lat": "@split(item(), ',')[7]",
+                        "lon": "@split(item(), ',')[8]"
+                    }
+                }
+            },
+            "cleanData": {
+                "runAfter": {
+                    "Select": [
+                        "Succeeded"
+                    ]
+                },
+                "type": "Compose",
+                "inputs": "@take(body('Select'), sub(length(body('Select')), 1))"
+            },
+            "Parse_JSON": {
+                "runAfter": {
+                    "cleanData": [
+                        "Succeeded"
+                    ]
+                },
+                "type": "ParseJson",
+                "inputs": {
+                    "content": "@outputs('cleanData')",
+                    "schema": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "incident_id": {
+                                    "type": "string"
+                                },
+                                "reported_date": {
+                                    "type": "string"
+                                },
+                                "suburb": {
+                                    "type": "string"
+                                },
+                                "category": {
+                                    "type": "string"
+                                },
+                                "status": {
+                                    "type": "string"
+                                },
+                                "priority": {
+                                    "type": "string"
+                                },
+                                "description": {
+                                    "type": "string"
+                                },
+                                "lat": {
+                                    "type": "string"
+                                },
+                                "lon": {
+                                    "type": "string"
+                                }
+                            },
+                            "required": [
+                                "incident_id",
+                                "reported_date",
+                                "suburb",
+                                "category",
+                                "status",
+                                "priority",
+                                "description",
+                                "lat",
+                                "lon"
+                            ]
+                        }
+                    }
+                }
+            },
+            "For_each": {
+                "foreach": "@body('Parse_JSON')",
+                "actions": {
+                    "Condition": {
+                        "actions": {
+                            "Increment_variable": {
+                                "type": "IncrementVariable",
+                                "inputs": {
+                                    "name": "totalIncidents",
+                                    "value": 1
+                                }
+                            },
+                            "Append_to_array_variable": {
+                                "runAfter": {
+                                    "Increment_variable": [
+                                        "Succeeded"
+                                    ]
+                                },
+                                "type": "AppendToArrayVariable",
+                                "inputs": {
+                                    "name": "recentRecords",
+                                    "value": {
+                                        "incident_id": "@{items('For_each')?['incident_id']}",
+                                        "reported_date": "@{items('For_each')?['reported_date']}",
+                                        "suburb": "@{items('For_each')?['suburb']}",
+                                        "category": "@{items('For_each')?['category']}",
+                                        "status": "@{items('For_each')?['status']}",
+                                        "priority": "@{items('For_each')?['priority']}"
+                                    }
+                                }
+                            },
+                            "Condition_1": {
+                                "actions": {
+                                    "Increment_variable_1": {
+                                        "type": "IncrementVariable",
+                                        "inputs": {
+                                            "name": "openIncidents",
+                                            "value": 1
+                                        }
+                                    }
+                                },
+                                "runAfter": {
+                                    "Priority_Switch": [
+                                        "Succeeded"
+                                    ]
+                                },
+                                "else": {
+                                    "actions": {
+                                        "Condition_2": {
+                                            "actions": {
+                                                "Increment_variable_2": {
+                                                    "type": "IncrementVariable",
+                                                    "inputs": {
+                                                        "name": "resolvedIncidents",
+                                                        "value": 1
+                                                    }
+                                                }
+                                            },
+                                            "else": {
+                                                "actions": {
+                                                    "Condition_3": {
+                                                        "actions": {
+                                                            "Increment_variable_3": {
+                                                                "type": "IncrementVariable",
+                                                                "inputs": {
+                                                                    "name": "inProgressIncidents",
+                                                                    "value": 1
+                                                                }
+                                                            }
+                                                        },
+                                                        "else": {
+                                                            "actions": {}
+                                                        },
+                                                        "expression": {
+                                                            "and": [
+                                                                {
+                                                                    "equals": [
+                                                                        "@item()?['status']",
+                                                                        "In Progress"
+                                                                    ]
+                                                                }
+                                                            ]
+                                                        },
+                                                        "type": "If"
+                                                    }
+                                                }
+                                            },
+                                            "expression": {
+                                                "and": [
+                                                    {
+                                                        "equals": [
+                                                            "@item()?['status']",
+                                                            "Resolved"
+                                                        ]
+                                                    }
+                                                ]
+                                            },
+                                            "type": "If"
+                                        }
+                                    }
+                                },
+                                "expression": {
+                                    "and": [
+                                        {
+                                            "equals": [
+                                                "@item()?['status']",
+                                                "Open"
+                                            ]
+                                        }
+                                    ]
+                                },
+                                "type": "If"
+                            },
+                            "Category_Switch": {
+                                "runAfter": {
+                                    "Append_to_array_variable": [
+                                        "Succeeded"
+                                    ]
+                                },
+                                "cases": {
+                                    "Case": {
+                                        "case": "Graffiti",
+                                        "actions": {
+                                            "Graffiti": {
+                                                "type": "IncrementVariable",
+                                                "inputs": {
+                                                    "name": "countGraffiti",
+                                                    "value": 1
+                                                }
+                                            }
+                                        }
+                                    },
+                                    "Case_2": {
+                                        "case": "Pothole",
+                                        "actions": {
+                                            "Pothole": {
+                                                "type": "IncrementVariable",
+                                                "inputs": {
+                                                    "name": "countPothole",
+                                                    "value": 1
+                                                }
+                                            }
+                                        }
+                                    },
+                                    "Case_3": {
+                                        "case": "Dumped Rubbish",
+                                        "actions": {
+                                            "Rubbish": {
+                                                "type": "IncrementVariable",
+                                                "inputs": {
+                                                    "name": "countRubbish",
+                                                    "value": 1
+                                                }
+                                            }
+                                        }
+                                    },
+                                    "Case_4": {
+                                        "case": "Noise Complaint",
+                                        "actions": {
+                                            "Noise": {
+                                                "type": "IncrementVariable",
+                                                "inputs": {
+                                                    "name": "countNoise",
+                                                    "value": 1
+                                                }
+                                            }
+                                        }
+                                    },
+                                    "Case_5": {
+                                        "case": "Streetlight Fault",
+                                        "actions": {
+                                            "Streetlight": {
+                                                "type": "IncrementVariable",
+                                                "inputs": {
+                                                    "name": "countStreetlight",
+                                                    "value": 1
+                                                }
+                                            }
+                                        }
+                                    },
+                                    "Case_6": {
+                                        "case": "Tree Down",
+                                        "actions": {
+                                            "Increment_variable_10": {
+                                                "type": "IncrementVariable",
+                                                "inputs": {
+                                                    "name": "countTree",
+                                                    "value": 1
+                                                }
+                                            }
+                                        }
+                                    },
+                                    "Case_7": {
+                                        "case": "Water Leak",
+                                        "actions": {
+                                            "Water": {
+                                                "type": "IncrementVariable",
+                                                "inputs": {
+                                                    "name": "countWater",
+                                                    "value": 1
+                                                }
+                                            }
+                                        }
+                                    }
+                                },
+                                "default": {
+                                    "actions": {}
+                                },
+                                "expression": "@item()['category']",
+                                "type": "Switch"
+                            },
+                            "Priority_Switch": {
+                                "runAfter": {
+                                    "Category_Switch": [
+                                        "Succeeded"
+                                    ]
+                                },
+                                "cases": {
+                                    "Case_1": {
+                                        "case": "High",
+                                        "actions": {
+                                            "High": {
+                                                "type": "IncrementVariable",
+                                                "inputs": {
+                                                    "name": "countHigh",
+                                                    "value": 1
+                                                }
+                                            }
+                                        }
+                                    },
+                                    "Medium": {
+                                        "case": "Medium",
+                                        "actions": {
+                                            "Increment_variable_13": {
+                                                "type": "IncrementVariable",
+                                                "inputs": {
+                                                    "name": "countMedium",
+                                                    "value": 1
+                                                }
+                                            }
+                                        }
+                                    },
+                                    "Low": {
+                                        "case": "Low",
+                                        "actions": {
+                                            "Increment_variable_14": {
+                                                "type": "IncrementVariable",
+                                                "inputs": {
+                                                    "name": "countLow",
+                                                    "value": 1
+                                                }
+                                            }
+                                        }
+                                    }
+                                },
+                                "default": {
+                                    "actions": {}
+                                },
+                                "expression": "@item()['priority']",
+                                "type": "Switch"
+                            }
+                        },
+                        "else": {
+                            "actions": {
+                                "Increment_variable_4": {
+                                    "type": "IncrementVariable",
+                                    "inputs": {
+                                        "name": "invalidRecords",
+                                        "value": 1
+                                    }
+                                }
+                            }
+                        },
+                        "expression": {
+                            "and": [
+                                {
+                                    "not": {
+                                        "equals": [
+                                            "@item()['incident_id']",
+                                            ""
+                                        ]
+                                    }
+                                },
+                                {
+                                    "not": {
+                                        "equals": [
+                                            "@item()['reported_date']",
+                                            ""
+                                        ]
+                                    }
+                                },
+                                {
+                                    "not": {
+                                        "equals": [
+                                            "@item()['suburb']",
+                                            ""
+                                        ]
+                                    }
+                                },
+                                {
+                                    "not": {
+                                        "equals": [
+                                            "@item()['category']",
+                                            ""
+                                        ]
+                                    }
+                                },
+                                {
+                                    "not": {
+                                        "equals": [
+                                            "@item()['status']",
+                                            ""
+                                        ]
+                                    }
+                                },
+                                {
+                                    "not": {
+                                        "equals": [
+                                            "@item()['priority']",
+                                            ""
+                                        ]
+                                    }
+                                }
+                            ]
+                        },
+                        "type": "If"
+                    }
+                },
+                "runAfter": {
+                    "Initialize_variables_7": [
+                        "Succeeded"
+                    ]
+                },
+                "type": "Foreach"
+            },
+            "Initialize_variables_7": {
+                "runAfter": {
+                    "Parse_JSON": [
+                        "Succeeded"
+                    ]
+                },
+                "type": "InitializeVariable",
+                "inputs": {
+                    "variables": [
+                        {
+                            "name": "totalIncidents",
+                            "type": "integer",
+                            "value": 0
+                        },
+                        {
+                            "name": "openIncidents",
+                            "type": "integer",
+                            "value": 0
+                        },
+                        {
+                            "name": "resolvedIncidents",
+                            "type": "integer",
+                            "value": 0
+                        },
+                        {
+                            "name": "inProgressIncidents",
+                            "type": "integer",
+                            "value": 0
+                        },
+                        {
+                            "name": "byCategory",
+                            "type": "array"
+                        },
+                        {
+                            "name": "byPriority",
+                            "type": "array"
+                        },
+                        {
+                            "name": "recentRecords",
+                            "type": "array"
+                        },
+                        {
+                            "name": "invalidRecords",
+                            "type": "integer",
+                            "value": 0
+                        },
+                        {
+                            "name": "countGraffiti",
+                            "type": "integer",
+                            "value": 0
+                        },
+                        {
+                            "name": "countPothole",
+                            "type": "integer",
+                            "value": 0
+                        },
+                        {
+                            "name": "countRubbish",
+                            "type": "integer",
+                            "value": 0
+                        },
+                        {
+                            "name": "countNoise",
+                            "type": "integer",
+                            "value": 0
+                        },
+                        {
+                            "name": "countStreetlight",
+                            "type": "integer",
+                            "value": 0
+                        },
+                        {
+                            "name": "countTree",
+                            "type": "integer",
+                            "value": 0
+                        },
+                        {
+                            "name": "countWater",
+                            "type": "integer",
+                            "value": 0
+                        },
+                        {
+                            "name": "countHigh",
+                            "type": "integer",
+                            "value": 0
+                        },
+                        {
+                            "name": "countMedium",
+                            "type": "integer",
+                            "value": 0
+                        },
+                        {
+                            "name": "countLow",
+                            "type": "integer",
+                            "value": 0
+                        }
+                    ]
+                }
+            },
+            "finalDashboardJSON": {
+                "runAfter": {
+                    "For_each": [
+                        "Succeeded"
+                    ]
+                },
+                "type": "Compose",
+                "inputs": {
+                    "lastUpdated": "@{utcNow()}",
+                    "metrics": {
+                        "totalIncidents": "@variables('totalIncidents')",
+                        "openIncidents": "@variables('openIncidents')",
+                        "resolvedIncidents": "@variables('resolvedIncidents')",
+                        "inProgressIncidents": "@variables('inProgressIncidents')"
+                    },
+                    "byCategory": [
+                        {
+                            "category": "Graffiti",
+                            "count": "@variables('countGraffiti')"
+                        },
+                        {
+                            "category": "Pothole",
+                            "count": "@variables('countPothole')"
+                        },
+                        {
+                            "category": "Dumped Rubbish",
+                            "count": "@variables('countRubbish')"
+                        },
+                        {
+                            "category": "Noise Complaint",
+                            "count": "@variables('countNoise')"
+                        },
+                        {
+                            "category": "Streetlight Fault",
+                            "count": "@variables('countStreetlight')"
+                        },
+                        {
+                            "category": "Tree Down",
+                            "count": "@variables('countTree')"
+                        },
+                        {
+                            "category": "Water Leak",
+                            "count": "@variables('countWater')"
+                        }
+                    ],
+                    "byPriority": [
+                        {
+                            "priority": "High",
+                            "count": "@variables('countHigh')"
+                        },
+                        {
+                            "priority": "Medium",
+                            "count": "@variables('countMedium')"
+                        },
+                        {
+                            "priority": "Low",
+                            "count": "@variables('countLow')"
+                        }
+                    ],
+                    "recentRecords": "@take(reverse(sort(variables('recentRecords'), 'reported_date')), 10)"
+                }
+            },
+            "dashboard-data.json": {
+                "runAfter": {
+                    "finalDashboardJSON": [
+                        "Succeeded"
+                    ]
+                },
+                "type": "ApiConnection",
+                "inputs": {
+                    "host": {
+                        "connection": {
+                            "name": "@parameters('$connections')['azureblob-1']['connectionId']"
+                        }
+                    },
+                    "method": "post",
+                    "body": "@outputs('finalDashboardJSON')",
+                    "headers": {
+                        "Content-Type": "application/json",
+                        "ReadFileMetadataFromServer": true
+                    },
+                    "path": "/v2/datasets/@{encodeURIComponent(encodeURIComponent('AccountNameFromSettings'))}/files",
+                    "queries": {
+                        "folderPath": "/$web/data",
+                        "name": "dashboard-data.json",
+                        "queryParametersSingleEncoded": true
+                    }
+                },
+                "runtimeConfiguration": {
+                    "contentTransfer": {
+                        "transferMode": "Chunked"
+                    }
+                }
+            },
+            "Create_blob_(V2)_1": {
+                "runAfter": {
+                    "dashboard-data.json": [
+                        "Succeeded"
+                    ]
+                },
+                "type": "ApiConnection",
+                "inputs": {
+                    "host": {
+                        "connection": {
+                            "name": "@parameters('$connections')['azureblob-2']['connectionId']"
+                        }
+                    },
+                    "method": "post",
+                    "body": "@body('Get_blob_content_(V2)')",
+                    "headers": {
+                        "ReadFileMetadataFromServer": true
+                    },
+                    "path": "/v2/datasets/@{encodeURIComponent(encodeURIComponent('AccountNameFromSettings'))}/files",
+                    "queries": {
+                        "folderPath": "/archive",
+                        "name": "@triggerBody()?['DisplayName']",
+                        "queryParametersSingleEncoded": true
+                    }
+                },
+                "runtimeConfiguration": {
+                    "contentTransfer": {
+                        "transferMode": "Chunked"
+                    }
+                }
+            },
+            "Delete_blob_(V2)": {
+                "runAfter": {
+                    "Create_blob_(V2)_1": [
+                        "Succeeded"
+                    ]
+                },
+                "type": "ApiConnection",
+                "inputs": {
+                    "host": {
+                        "connection": {
+                            "name": "@parameters('$connections')['azureblob-2']['connectionId']"
+                        }
+                    },
+                    "method": "delete",
+                    "headers": {
+                        "SkipDeleteIfFileNotFoundOnServer": false
+                    },
+                    "path": "/v2/datasets/@{encodeURIComponent(encodeURIComponent('AccountNameFromSettings'))}/files/@{encodeURIComponent(encodeURIComponent(triggerBody()?['Path']))}"
+                }
+            }
+        },
+        "outputs": {},
+        "parameters": {
+            "$connections": {
+                "type": "Object",
+                "defaultValue": {}
+            }
+        }
+    },
+    "parameters": {
+        "$connections": {
+            "type": "Object",
+            "value": {
+                "azureblob": {
+                    "id": "/subscriptions/a382e51e-b303-442f-a3e5-4e2824ee716c/providers/Microsoft.Web/locations/australiaeast/managedApis/azureblob",
+                    "connectionId": "/subscriptions/a382e51e-b303-442f-a3e5-4e2824ee716c/resourceGroups/rg-jcc-incidents-prod/providers/Microsoft.Web/connections/azureblob",
+                    "connectionName": "azureblob",
+                    "connectionProperties": {}
+                },
+                "azureblob-1": {
+                    "id": "/subscriptions/a382e51e-b303-442f-a3e5-4e2824ee716c/providers/Microsoft.Web/locations/australiaeast/managedApis/azureblob",
+                    "connectionId": "/subscriptions/a382e51e-b303-442f-a3e5-4e2824ee716c/resourceGroups/rg-jcc-incidents-prod/providers/Microsoft.Web/connections/azureblob",
+                    "connectionName": "azureblob",
+                    "connectionProperties": {}
+                },
+                "azureblob-2": {
+                    "id": "/subscriptions/a382e51e-b303-442f-a3e5-4e2824ee716c/providers/Microsoft.Web/locations/australiaeast/managedApis/azureblob",
+                    "connectionId": "/subscriptions/a382e51e-b303-442f-a3e5-4e2824ee716c/resourceGroups/rg-jcc-incidents-prod/providers/Microsoft.Web/connections/azureblob",
+                    "connectionName": "azureblob",
+                    "connectionProperties": {}
+                }
+            }
+        }
+    }
+}

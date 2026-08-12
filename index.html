@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>City Council Incident Dashboard</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Chart.js CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body class="bg-slate-100 text-slate-800 font-sans p-6">
+    <div class="max-w-6xl mx-auto space-y-6">
+        
+        <!-- Header & Timestamp -->
+        <div class="flex justify-between items-center bg-white p-6 rounded-xl shadow-sm border border-slate-200">
+            <div>
+                <h1 class="text-2xl font-bold text-slate-900">Community Incident Dashboard</h1>
+                <p class="text-slate-500 text-sm">Public Transparency & Operations</p>
+            </div>
+            <div class="text-right">
+                <span class="text-xs text-slate-400 font-semibold uppercase tracking-wider block">Last Updated</span>
+                <span id="lastUpdated" class="text-sm font-medium text-slate-700">Loading timestamp...</span>
+            </div>
+        </div>
+
+        <!-- KPI Cards -->
+        <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+            <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200">
+                <p class="text-xs text-slate-500 uppercase font-semibold">Total Incidents</p>
+                <p id="totalIncidents" class="text-3xl font-extrabold text-slate-900 mt-2">--</p>
+            </div>
+            <div class="bg-white p-5 rounded-xl shadow-sm border border-amber-200 bg-amber-50/30">
+                <p class="text-xs text-amber-700 uppercase font-semibold">Open</p>
+                <p id="openIncidents" class="text-3xl font-extrabold text-amber-600 mt-2">--</p>
+            </div>
+            <div class="bg-white p-5 rounded-xl shadow-sm border border-blue-200 bg-blue-50/30">
+                <p class="text-xs text-blue-700 uppercase font-semibold">In Progress</p>
+                <p id="inProgressIncidents" class="text-3xl font-extrabold text-blue-600 mt-2">--</p>
+            </div>
+            <div class="bg-white p-5 rounded-xl shadow-sm border border-emerald-200 bg-emerald-50/30">
+                <p class="text-xs text-emerald-700 uppercase font-semibold">Resolved</p>
+                <p id="resolvedIncidents" class="text-3xl font-extrabold text-emerald-600 mt-2">--</p>
+            </div>
+        </div>
+
+        <!-- Charts Grid -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <!-- Category Chart -->
+            <div class="bg-white p-6 rounded-xl shadow-sm border border-slate-200">
+                <h2 class="text-lg font-bold text-slate-900 mb-4">Incidents by Category</h2>
+                <div class="relative h-64">
+                    <canvas id="categoryChart"></canvas>
+                </div>
+            </div>
+
+            <!-- Priority Chart -->
+            <div class="bg-white p-6 rounded-xl shadow-sm border border-slate-200">
+                <h2 class="text-lg font-bold text-slate-900 mb-4">Incidents by Priority</h2>
+                <div class="relative h-64 flex justify-center">
+                    <canvas id="priorityChart"></canvas>
+                </div>
+            </div>
+        </div>
+
+        <!-- Recent Records Table (Public Privacy Compliant) -->
+        <div class="bg-white p-6 rounded-xl shadow-sm border border-slate-200">
+            <h2 class="text-lg font-bold text-slate-900 mb-4">Recent Reports (Top 10 Newest)</h2>
+            <div class="overflow-x-auto">
+                <table class="w-full text-left text-sm text-slate-600">
+                    <thead class="bg-slate-50 text-slate-700 uppercase text-xs border-b">
+                        <tr>
+                            <th class="p-3">ID</th>
+                            <th class="p-3">Date</th>
+                            <th class="p-3">Suburb</th>
+                            <th class="p-3">Category</th>
+                            <th class="p-3">Status</th>
+                            <th class="p-3">Priority</th>
+                        </tr>
+                    </thead>
+                    <tbody id="recentTable" class="divide-y divide-slate-100">
+                        <tr><td colspan="6" class="p-4 text-center text-slate-400">Loading recent records...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- Error State Alert Container -->
+        <div id="errorState" class="hidden bg-red-50 border border-red-200 text-red-700 p-4 rounded-xl text-center text-sm">
+            ⚠️ Unable to load dynamic dataset from <code>./data/dashboard-data.json</code>. Please verify the automated pipeline execution.
+        </div>
+
+    </div>
+
+    <script>
+        async function loadDashboard() {
+            try {
+                const response = await fetch('./data/dashboard-data.json');
+                
+                if (!response.ok) {
+                    throw new Error(`HTTP error! status: ${response.status}`);
+                }
+
+                const data = await response.json();
+
+                // 1. Render Last Updated Timestamp & KPIs
+                document.getElementById('lastUpdated').innerText = new Date(data.lastUpdated).toLocaleString();
+                document.getElementById('totalIncidents').innerText = data.metrics.totalIncidents;
+                document.getElementById('openIncidents').innerText = data.metrics.openIncidents;
+                document.getElementById('inProgressIncidents').innerText = data.metrics.inProgressIncidents;
+                document.getElementById('resolvedIncidents').innerText = data.metrics.resolvedIncidents;
+
+                // 2. Render Category Bar Chart (Chart.js)
+                new Chart(document.getElementById('categoryChart'), {
+                    type: 'bar',
+                    data: {
+                        labels: data.byCategory.map(c => c.category),
+                        datasets: [{
+                            label: 'Incidents',
+                            data: data.byCategory.map(c => c.count),
+                            backgroundColor: '#3b82f6'
+                        }]
+                    },
+                    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } }
+                });
+
+                // 3. Render Priority Doughnut Chart (Chart.js)
+                new Chart(document.getElementById('priorityChart'), {
+                    type: 'doughnut',
+                    data: {
+                        labels: data.byPriority.map(p => p.priority),
+                        datasets: [{
+                            data: data.byPriority.map(p => p.count),
+                            backgroundColor: ['#ef4444', '#f59e0b', '#10b981']
+                        }]
+                    },
+                    options: { responsive: true, maintainAspectRatio: false }
+                });
+
+                // 4. Render Table (Excludes description, lat, lon)
+                const table = document.getElementById('recentTable');
+                table.innerHTML = '';
+                data.recentRecords.forEach(rec => {
+                    table.innerHTML += `
+                        <tr class="hover:bg-slate-50">
+                            <td class="p-3 font-semibold text-slate-900">${rec.incident_id}</td>
+                            <td class="p-3">${rec.reported_date}</td>
+                            <td class="p-3">${rec.suburb}</td>
+                            <td class="p-3">${rec.category}</td>
+                            <td class="p-3"><span class="px-2 py-1 rounded text-xs font-semibold bg-slate-100 text-slate-700">${rec.status}</span></td>
+                            <td class="p-3"><span class="px-2 py-1 rounded text-xs font-semibold bg-indigo-50 text-indigo-700">${rec.priority}</span></td>
+                        </tr>`;
+                });
+
+            } catch (err) {
+                console.error("Dashboard Load Error:", err);
+                document.getElementById('errorState').classList.remove('hidden');
+                document.getElementById('recentTable').innerHTML = `<tr><td colspan="6" class="p-4 text-center text-red-500 font-medium">Failed to retrieve records.</td></tr>`;
+            }
+        }
+
+        loadDashboard();
+    </script>
+</body>
+</html>
